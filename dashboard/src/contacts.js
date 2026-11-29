@@ -84,32 +84,50 @@ export function lireListe(contenu) {
  */
 /** Les listes existantes, avec le nombre de contacts actifs de chacune. */
 export function listes() {
-  const base = db
-    .prepare(
-      `SELECT liste, COUNT(*) AS total, SUM(statut = 'actif') AS actifs
-       FROM contacts WHERE liste IS NOT NULL AND liste <> '' GROUP BY liste ORDER BY liste`
-    )
-    .all();
-  // Dernière newsletter partie vers cette liste, et combien de ses contacts
-  // l'ont reçue : une liste n'est « envoyée » que si elle l'a reçue en entier.
-  // L'état de chaque liste se rapporte à la campagne la plus récente, toutes
-  // listes confondues : une vieille newsletter de test reçue par une seule
-  // adresse ne doit pas faire croire qu'une liste a été entamée.
+  // L'état se rapporte à la campagne la plus récente, toutes listes
+  // confondues : une vieille newsletter de test reçue par une seule adresse
+  // ne doit pas faire croire qu'une liste a été entamée.
   const recente = db
     .prepare(
-      `SELECT newsletter_id AS id FROM envois WHERE statut IN ('envoye','livre','attente')
-       ORDER BY COALESCE(envoye_le, cree_le) DESC LIMIT 1`
+      `SELECT e.newsletter_id AS id, n.nom FROM envois e JOIN newsletters n ON n.id = e.newsletter_id
+       WHERE e.statut IN ('envoye','livre','attente','echec')
+       ORDER BY COALESCE(e.envoye_le, e.cree_le) DESC LIMIT 1`
     )
     .get();
-  const derniere = db.prepare(
-    `SELECT n.id, n.nom, MAX(e.envoye_le) AS quand, COUNT(DISTINCT e.contact_id) AS recus
-     FROM envois e JOIN contacts c ON c.id = e.contact_id JOIN newsletters n ON n.id = e.newsletter_id
-     WHERE c.liste = ? AND e.newsletter_id = ? AND e.statut IN ('envoye','livre')
-     GROUP BY n.id`
-  );
-  return base.map((l) => {
-    const d = recente ? derniere.get(l.liste, recente.id) : null;
-    return { ...l, derniere_newsletter: d?.nom || null, dernier_envoi: d?.quand || null, recus: d?.recus || 0, complete: !!d && d.recus >= l.actifs };
+  if (!recente) {
+    return db
+      .prepare(
+        `SELECT liste, COUNT(*) AS total, SUM(statut = 'actif') AS actifs
+         FROM contacts WHERE liste IS NOT NULL AND liste <> '' GROUP BY liste ORDER BY liste`
+      )
+      .all()
+      .map((l) => ({ ...l, derniere_newsletter: null, dernier_envoi: null, recus: 0, echecs: 0, complete: false }));
+  }
+  // Même règle que la page d'envoi (envoi.js, etatListes) : une liste est
+  // « envoyée » quand tous ses contacts actifs ont été traités.
+  const etats = db
+    .prepare(
+      `SELECT c.liste, COUNT(*) AS total,
+        SUM(c.statut = 'actif') AS actifs,
+        SUM(c.statut = 'actif' AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id)) AS jamais,
+        SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut IN ('envoye','livre'))) AS recus,
+        SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut = 'attente')) AS attente,
+        SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut = 'echec')
+            AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut IN ('envoye','livre','attente'))) AS echecs,
+        (SELECT MAX(e.envoye_le) FROM envois e JOIN contacts c2 ON c2.id = e.contact_id
+          WHERE e.newsletter_id = $n AND c2.liste = c.liste AND e.statut IN ('envoye','livre')) AS dernier
+       FROM contacts c WHERE c.liste IS NOT NULL AND c.liste <> ''
+       GROUP BY c.liste ORDER BY c.liste`
+    )
+    .all({ n: recente.id });
+  return etats.map((l) => {
+    const traites = l.recus + l.echecs;
+    return {
+      ...l,
+      derniere_newsletter: traites > 0 ? recente.nom : null,
+      dernier_envoi: traites > 0 ? l.dernier : null,
+      complete: traites > 0 && l.jamais === 0 && l.attente === 0,
+    };
   });
 }
 

@@ -15,16 +15,16 @@
           <span class="combien"><%= restantTous %> pas encore reçue<%= restantTous > 1 ? 's' : '' %></span></span>
       </a>
       <% for (const l of listes) {
-           const faite = l.actifs > 0 && l.recus >= l.actifs;
-           const entamee = l.recus > 0 && !faite;
+           const faite = l.faite;
+           const entamee = (l.recus + l.echecs) > 0 && !faite;
            const quand = l.dernier ? new Date(l.dernier.replace(' ', 'T') + 'Z').toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long' }) : ''; %>
         <a href="?liste=<%= encodeURIComponent(l.liste) %>" class="carte-liste <%= listeChoisie === l.liste ? 'actif' : '' %> <%= faite ? 'faite' : '' %>">
           <span class="coche" aria-hidden="true"><%= faite ? '✗' : listeChoisie === l.liste ? '✓' : '' %></span>
           <span class="texte"><span class="nom"><%= l.liste %></span>
             <% if (faite) { %>
-              <span class="combien">Déjà envoyée<%= quand ? ' — ' + quand : '' %></span>
+              <span class="combien">Déjà envoyée<%= quand ? ' — ' + quand : '' %><%= l.echecs ? ' · ' + l.echecs + ' non distribué' + (l.echecs > 1 ? 's' : '') : '' %></span>
             <% } else if (entamee) { %>
-              <span class="combien"><%= l.recus %> déjà reçue(s), <%= l.actifs - l.recus %> restante(s)</span>
+              <span class="combien"><%= l.attente ? l.attente + ' en cours d’envoi · ' : '' %><%= l.recus %> reçue(s), <%= l.jamais %> restante(s)</span>
             <% } else { %>
               <span class="combien"><%= l.actifs %> destinataires · pas encore envoyée</span>
             <% } %></span>

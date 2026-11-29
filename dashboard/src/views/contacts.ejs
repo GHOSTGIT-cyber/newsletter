@@ -53,7 +53,7 @@
     <% for (const l of listes) { %>
       <a href="<%= lien({ liste: l.liste }) %>" class="onglet <%= listeFiltre === l.liste && !ongletAjout ? 'actif' : '' %> <%= l.complete ? 'envoye' : '' %>">
         <span class="titre"><%= l.liste %></span><span class="effectif"><%= l.actifs %></span>
-        <span class="etat"><%= l.complete ? '✓ envoyé le ' + dateFr(l.dernier_envoi) : (l.dernier_envoi ? 'en cours : ' + l.recus + '/' + l.actifs : 'à envoyer') %></span>
+        <span class="etat"><%= l.complete ? '✓ envoyé le ' + dateFr(l.dernier_envoi) : (l.dernier_envoi ? 'en cours : ' + (l.recus + l.echecs) + '/' + l.actifs : 'à envoyer') %></span>
       </a>
     <% } %>
     <% if (sansListe > 0) { %>
@@ -107,9 +107,9 @@
         <p>
           <strong><%= ongletCourant.actifs %></strong> contact<%= ongletCourant.actifs > 1 ? 's' : '' %> actif<%= ongletCourant.actifs > 1 ? 's' : '' %>
           <% if (ongletCourant.complete) { %>
-            · <span class="pastille-ok">✓ Envoyé le <%= dateFr(ongletCourant.dernier_envoi) %></span> <span class="discret">« <%= ongletCourant.derniere_newsletter %> »</span>
+            · <span class="pastille-ok">✓ Envoyé le <%= dateFr(ongletCourant.dernier_envoi) %></span><% if (ongletCourant.echecs) { %> <span class="discret">· <%= ongletCourant.echecs %> non distribué<%= ongletCourant.echecs > 1 ? 's' : '' %> (rebond temporaire)</span><% } %> <span class="discret">« <%= ongletCourant.derniere_newsletter %> »</span>
           <% } else if (ongletCourant.dernier_envoi) { %>
-            · <span class="pastille-partiel">En cours : <%= ongletCourant.recus %> / <%= ongletCourant.actifs %> reçus</span> <span class="discret">« <%= ongletCourant.derniere_newsletter %> »</span>
+            · <span class="pastille-partiel">En cours : <%= ongletCourant.recus + ongletCourant.echecs %> / <%= ongletCourant.actifs %> traités</span> <span class="discret">« <%= ongletCourant.derniere_newsletter %> »</span>
           <% } else { %>
             · <span class="pastille-attente">Pas encore envoyé</span>
           <% } %>

@@ -146,10 +146,15 @@ destinataires et le garde-fou de confirmation suivent la liste choisie.
 **Une même newsletter part en plusieurs vagues** : après l'envoi à une liste,
 le journal propose « Envoyer à une autre liste ». Seuls les contacts qui ne
 l'ont pas encore reçue sont ajoutés : **personne ne la reçoit deux fois**,
-quelle que soit la liste choisie (un envoi en échec peut être retenté).
-Chaque liste est marquée « déjà envoyée » (croix rouge, date) sur la page
-d'envoi ; sur la page Contacts, une liste n'est cochée que si elle a reçu la
-dernière newsletter **en entier**, sinon elle indique « en partie (n/total) ».
+quelle que soit la liste choisie. Un contact déjà tenté n'est pas repris,
+même si son email a échoué.
+Une liste est marquée « déjà envoyée » (croix rouge, date) quand **tous ses
+contacts actifs ont été traités**, échecs compris ; les échecs s'affichent à
+part (« 4 non distribués »). Ne pas revenir à la règle « reçus = actifs » : un
+rebond temporaire (boîte pleine) laisse le contact actif avec un envoi en
+échec, et la liste ne se barrait jamais (envoi 3 du 28 novembre 2026 : 6
+rebonds définitifs, 4 temporaires). Sur la page Contacts, l'état se rapporte
+à la campagne la plus récente.
 
 ## Statistiques
 

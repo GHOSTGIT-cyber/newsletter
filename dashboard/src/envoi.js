@@ -114,7 +114,7 @@ export function preparerCampagne(newsletterId, envoiPrevu = null, nomListe = nul
     "INSERT INTO envois (newsletter_id, contact_id, email, statut) VALUES (?, ?, ?, 'attente')"
   );
   // Une liste choisie restreint la campagne à ce paquet d'adresses.
-  const pasEncore = "AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = ? AND e.contact_id = contacts.id AND e.statut <> 'echec')";
+  const pasEncore = "AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = ? AND e.contact_id = contacts.id )";
   const liste = nomListe
     ? db.prepare(`SELECT id, email FROM contacts WHERE statut = 'actif' AND liste = ? ${pasEncore} ORDER BY id`).all(nomListe, newsletterId)
     : db.prepare(`SELECT id, email FROM contacts WHERE statut = 'actif' ${pasEncore} ORDER BY id`).all(newsletterId);
@@ -137,29 +137,37 @@ export function preparerCampagne(newsletterId, envoiPrevu = null, nomListe = nul
 
 /** Combien de contacts actifs ne l'ont pas encore reçue (toute la base ou une liste). */
 export function restants(newsletterId, nomListe = null) {
-  const pasEncore = "AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = ? AND e.contact_id = contacts.id AND e.statut <> 'echec')";
+  const pasEncore = "AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = ? AND e.contact_id = contacts.id )";
   return nomListe
     ? db.prepare(`SELECT COUNT(*) AS n FROM contacts WHERE statut = 'actif' AND liste = ? ${pasEncore}`).get(nomListe, newsletterId).n
     : db.prepare(`SELECT COUNT(*) AS n FROM contacts WHERE statut = 'actif' ${pasEncore}`).get(newsletterId).n;
 }
 
 /**
- * Pour chaque liste : combien l'ont déjà reçue, quand, combien restent.
- * Sert à cocher « déjà envoyé » sur les listes.
+ * État de chaque liste pour une newsletter. Une liste est « faite » quand
+ * tous ses contacts actifs ont été traités, échecs compris : un rebond
+ * temporaire (boîte pleine) laisse le contact actif avec un envoi en échec,
+ * et l'ancienne règle « reçus = actifs » ne barrait alors jamais la liste.
  */
+const SQL_ETAT_LISTES = `
+  SELECT c.liste,
+    SUM(c.statut = 'actif') AS actifs,
+    SUM(c.statut = 'actif' AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id)) AS jamais,
+    SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut IN ('envoye','livre'))) AS recus,
+    SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut = 'attente')) AS attente,
+    SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut = 'echec')
+        AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut IN ('envoye','livre','attente'))) AS echecs,
+    (SELECT MAX(e.envoye_le) FROM envois e JOIN contacts c2 ON c2.id = e.contact_id
+      WHERE e.newsletter_id = $n AND c2.liste = c.liste) AS dernier
+  FROM contacts c
+  WHERE c.liste IS NOT NULL AND c.liste <> ''
+  GROUP BY c.liste ORDER BY c.liste`;
+
 export function etatListes(newsletterId) {
   return db
-    .prepare(
-      `SELECT c.liste,
-              SUM(c.statut = 'actif') AS actifs,
-              SUM(e.id IS NOT NULL) AS recus,
-              MAX(e.envoye_le) AS dernier
-       FROM contacts c
-       LEFT JOIN envois e ON e.contact_id = c.id AND e.newsletter_id = ? AND e.statut IN ('envoye','livre','attente')
-       WHERE c.liste IS NOT NULL AND c.liste <> ''
-       GROUP BY c.liste ORDER BY c.liste`
-    )
-    .all(newsletterId);
+    .prepare(SQL_ETAT_LISTES)
+    .all({ n: newsletterId })
+    .map((l) => ({ ...l, faite: l.recus + l.echecs > 0 && l.jamais === 0 && l.attente === 0 }));
 }
 
 /**
