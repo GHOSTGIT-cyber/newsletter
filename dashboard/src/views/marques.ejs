@@ -1,0 +1,128 @@
+<%- include('_entete', { titre: 'Réglages' }) %>
+<main class="page etroite">
+  <p><a href="/reglages" class="retour">← Réglages</a></p>
+  <h1>Marques</h1>
+  <p class="discret">Chaque newsletter porte une marque : son logo, ses onglets en haut et son pied de page. On la choisit dans l'éditeur, sous l'objet. Une case laissée vide n'apparaît pas dans l'email.</p>
+  <% if (message) { %><p class="succes"><%= message %></p><% } %>
+
+  <% const formulaire = (m, nouvelle) => { %>
+  <form method="post" action="/reglages/marques" class="form-marque">
+    <% if (!nouvelle) { %><input type="hidden" name="id" value="<%= m.id %>"><% } %>
+    <label>Nom de la marque
+      <input type="text" name="nom" value="<%= m.nom || '' %>" required maxlength="80" placeholder="Foil in Paris">
+    </label>
+
+    <fieldset>
+      <legend>En-tête</legend>
+      <div class="logo-actuel" <%- m.logo ? '' : 'hidden' %>>
+        <img src="<%= m.logo || '' %>" alt="" class="<%= m.fond === '#ffffff' ? 'clair' : '' %>">
+        <span class="discret">logo actuel</span>
+      </div>
+      <label>Logo (adresse de l'image)
+        <input type="text" name="logo" class="champ-logo" value="<%= m.logo || '' %>" placeholder="https://… ou « Envoyer un logo » ci-dessous">
+      </label>
+      <p class="actions-marque">
+        <label class="bouton">Envoyer un logo depuis mon ordinateur
+          <input type="file" class="fichier-logo" accept="image/png,image/jpeg,image/gif" hidden>
+        </label>
+        <span class="discret etat-logo" aria-live="polite">PNG transparent de préférence, en blanc si le fond est noir.</span>
+      </p>
+      <label>Lien du logo
+        <input type="text" name="logoLien" value="<%= m.logoLien || '' %>" placeholder="https://foilinparis.fr/">
+      </label>
+      <label>Fond de l'en-tête et du pied de page
+        <select name="fond">
+          <option value="#000000" <%- m.fond !== '#ffffff' ? 'selected' : '' %>>Noir (texte blanc)</option>
+          <option value="#ffffff" <%- m.fond === '#ffffff' ? 'selected' : '' %>>Blanc (texte noir)</option>
+        </select>
+      </label>
+      <p class="discret">Onglets sous le logo (jusqu'à <%= maxOnglets %>). Un onglet sans texte ou sans lien n'apparaît pas.</p>
+      <div class="grille-onglets">
+        <% for (let i = 1; i <= maxOnglets; i++) { const o = (m.onglets || [])[i - 1] || {}; %>
+          <input type="text" name="onglet_libelle_<%= i %>" value="<%= o.libelle || '' %>" placeholder="Texte de l'onglet <%= i %>" maxlength="40" aria-label="Texte de l'onglet <%= i %>">
+          <input type="text" name="onglet_url_<%= i %>" value="<%= o.url || '' %>" placeholder="https://…" aria-label="Lien de l'onglet <%= i %>">
+        <% } %>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Pied de page</legend>
+      <p class="discret">Icônes rondes : site, email, WhatsApp, Instagram. Laisser vide pour masquer l'icône.</p>
+      <label>Site <input type="text" name="site" value="<%= m.site || '' %>" placeholder="https://foilinparis.fr/"></label>
+      <label>Texte du lien vers le site (en bas) <input type="text" name="siteLibelle" value="<%= m.siteLibelle || '' %>" placeholder="foilinparis.fr" maxlength="60"></label>
+      <label>Email <input type="text" name="email" value="<%= m.email || '' %>" placeholder="contact@…"></label>
+      <label>WhatsApp (lien wa.me) <input type="text" name="whatsapp" value="<%= m.whatsapp || '' %>" placeholder="https://wa.me/336…"></label>
+      <label>Instagram <input type="text" name="instagram" value="<%= m.instagram || '' %>" placeholder="https://www.instagram.com/…"></label>
+      <label>Phrase d'invitation <input type="text" name="question" value="<%= m.question || '' %>" maxlength="300" placeholder="Une question ? Répondez simplement à cet email, on lit tout."></label>
+      <label>Pourquoi on reçoit cet email <input type="text" name="mention" value="<%= m.mention || '' %>" maxlength="300" placeholder="Vous recevez cet email parce que vous êtes client de Foil in Paris."></label>
+      <label>Coordonnées (séparer par « · ») <input type="text" name="coordonnees" value="<%= m.coordonnees || '' %>" maxlength="300" placeholder="Foil in Paris · 06 …"></label>
+      <label>Adresse postale <input type="text" name="adresse" value="<%= m.adresse || '' %>" maxlength="300" placeholder="Vide = celle des réglages (obligatoire dans un email commercial)"></label>
+    </fieldset>
+
+    <p class="actions-marque">
+      <button type="submit" class="principal"><%= nouvelle ? 'Créer la marque' : 'Enregistrer' %></button>
+    </p>
+  </form>
+  <% } %>
+
+  <% for (const m of marques) { %>
+  <section class="carte marque-carte" id="marque-<%= m.id %>">
+    <details <%- ouverte === m.id ? 'open' : '' %>>
+      <summary>
+        <% if (m.logo) { %><img src="<%= m.logo %>" alt="" class="<%= m.fond === '#ffffff' ? 'clair' : '' %>"><% } %>
+        <span><%= m.nom %></span>
+        <% if (m.id === 'lift') { %><span class="discret">marque par défaut</span><% } %>
+      </summary>
+      <% formulaire(m, false) %>
+      <% if (m.id !== 'lift') { %>
+      <form method="post" action="/reglages/marques/<%= m.id %>/supprimer" onsubmit="return confirm('Supprimer la marque « <%= m.nom.replace(/'/g, '') %> » ? Les newsletters qui l\'utilisent reprendront Lift Foils France.')">
+        <button type="submit" class="lien danger">Supprimer cette marque</button>
+      </form>
+      <% } %>
+    </details>
+  </section>
+  <% } %>
+
+  <section class="carte marque-carte">
+    <details <%- ouverte === 'nouvelle' || marques.length === 1 ? 'open' : '' %>>
+      <summary>+ Nouvelle marque</summary>
+      <% formulaire({ fond: '#000000', onglets: [] }, true) %>
+    </details>
+  </section>
+</main>
+
+<script>
+  // Envoi d'un logo : même circuit que les images de l'éditeur (/api/medias/televerser).
+  document.querySelectorAll(".form-marque").forEach((form) => {
+    const fichier = form.querySelector(".fichier-logo");
+    const champ = form.querySelector(".champ-logo");
+    const etat = form.querySelector(".etat-logo");
+    const apercu = form.querySelector(".logo-actuel");
+    const montrer = () => {
+      apercu.hidden = !champ.value.trim();
+      apercu.querySelector("img").src = champ.value.trim();
+      apercu.querySelector("img").classList.toggle("clair", form.querySelector("[name=fond]").value === "#ffffff");
+    };
+    champ.addEventListener("change", montrer);
+    form.querySelector("[name=fond]").addEventListener("change", montrer);
+    fichier.addEventListener("change", async () => {
+      const f = fichier.files[0];
+      if (!f) return;
+      if (!/^image\/(png|jpeg|gif)$/.test(f.type)) { etat.textContent = "Formats acceptés : PNG, JPEG ou GIF."; return; }
+      etat.textContent = "Envoi…";
+      try {
+        const rep = await fetch("/api/medias/televerser", { method: "POST", headers: { "Content-Type": f.type }, body: f });
+        const j = await rep.json().catch(() => ({}));
+        if (!rep.ok) throw new Error(j.erreur || "HTTP " + rep.status);
+        champ.value = j.url;
+        montrer();
+        etat.textContent = "Logo envoyé. Pensez à enregistrer.";
+      } catch (e) {
+        etat.textContent = "Échec : " + e.message;
+      } finally {
+        fichier.value = "";
+      }
+    });
+  });
+</script>
+<%- include('_pied') %>

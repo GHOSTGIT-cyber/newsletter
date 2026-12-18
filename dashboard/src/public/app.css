@@ -434,3 +434,39 @@ body.editeur { background: var(--gris-clair); }
 .onglet-ajout .titre { color: var(--accent); }
 .onglet-ajout.actif .titre { color: var(--encre); }
 .panneau-onglet .deux-colonnes h2 { font-size: 17px; }
+
+/* Listes multiples (décembre 2026) : une puce par liste, croix pour retirer. */
+.cellule-listes { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.puce-liste { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 1px 4px 1px 8px; border-radius: 12px; background: #eef7f7; border: 1px solid #cfe7e6; font-size: 12px; white-space: nowrap; }
+.puce-liste .lien { padding: 0 4px; font-size: 14px; line-height: 1; text-decoration: none; }
+.cellule-listes .deplacer select { font-size: 12px; padding: 2px 4px; }
+
+/* Choix de la marque dans l'éditeur libre */
+.entete-email .choix-marque { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid #ddd; border-radius: 4px; background: #fff; font: inherit; }
+
+/* Réglages → Marques */
+.marque-carte summary { cursor: pointer; display: flex; align-items: center; gap: 12px; font-weight: 600; }
+.marque-carte summary img { height: 28px; width: auto; background: #000; padding: 4px 8px; border-radius: 4px; }
+.marque-carte summary img.clair { background: #f2f2f2; }
+.marque-carte fieldset { border: 1px solid #e3e3e3; border-radius: 6px; margin: 16px 0; padding: 10px 14px 4px; }
+.marque-carte legend { font-weight: 600; padding: 0 6px; }
+.marque-carte .grille-onglets { display: grid; grid-template-columns: 1fr 2fr; gap: 6px 10px; margin-bottom: 10px; }
+.marque-carte .logo-actuel { display: flex; align-items: center; gap: 12px; margin: 4px 0 10px; }
+.marque-carte .logo-actuel img { max-height: 48px; max-width: 200px; padding: 6px 10px; border-radius: 4px; background: #000; }
+.marque-carte .logo-actuel img.clair { background: #f2f2f2; }
+.marque-carte .actions-marque { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.marque-carte .logo-actuel[hidden], .marque-carte .fichier-logo { display: none !important; }
+.marque-carte label.bouton { display: inline-block; width: auto; cursor: pointer; }
+
+/* Barre de mise en forme des zones de texte (éditeur libre) */
+.champ-bloc.avec-barre { display: flex; flex-direction: column; gap: 4px; }
+.barre-format { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px; background: #f6f6f6; border: 1px solid #ddd; border-bottom: 0; border-radius: 4px 4px 0 0; }
+.barre-format + textarea { border-top-left-radius: 0; border-top-right-radius: 0; }
+.barre-format .bf { min-width: 28px; height: 26px; padding: 0 6px; border: 1px solid #d0d0d0; border-radius: 3px; background: #fff; cursor: pointer; font-size: 13px; line-height: 1; }
+.barre-format .bf:hover { border-color: var(--accent); }
+.barre-format .bf-gras { font-weight: 700; }
+.barre-format .bf-ital { font-style: italic; font-family: Georgia, serif; }
+.barre-format .bf-soul { text-decoration: underline; }
+.barre-format .bf-couleurs { display: inline-flex; gap: 3px; margin: 0 4px; }
+.barre-format .bf-pastille { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid #bbb; cursor: pointer; }
+.barre-format .bf-menu { height: 26px; font-size: 12px; padding: 0 4px; border: 1px solid #d0d0d0; border-radius: 3px; background: #fff; width: auto; }

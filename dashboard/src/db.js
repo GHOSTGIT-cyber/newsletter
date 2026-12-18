@@ -85,6 +85,22 @@ const MIGRATIONS = [
   // paquets choisis plutôt qu'à tout le monde. NULL = aucune liste.
   `ALTER TABLE contacts ADD COLUMN liste TEXT;
    CREATE INDEX contacts_liste ON contacts(liste);`,
+  // Listes multiples (décembre 2026) : un contact peut être dans plusieurs
+  // listes (ex. clients Lift Foils ET clients Foil in Paris), et une liste
+  // peut exister vide, créée d'un bouton avant d'y ranger qui que ce soit.
+  // La colonne contacts.liste est conservée mais n'est plus lue ni écrite.
+  `CREATE TABLE listes (
+     nom      TEXT PRIMARY KEY,
+     cree_le  TEXT NOT NULL DEFAULT (datetime('now'))
+   );
+   CREATE TABLE contact_listes (
+     contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+     liste       TEXT NOT NULL REFERENCES listes(nom) ON DELETE CASCADE ON UPDATE CASCADE,
+     PRIMARY KEY (contact_id, liste)
+   );
+   CREATE INDEX contact_listes_liste ON contact_listes(liste);
+   INSERT OR IGNORE INTO listes (nom) SELECT DISTINCT liste FROM contacts WHERE liste IS NOT NULL AND liste <> '';
+   INSERT OR IGNORE INTO contact_listes (contact_id, liste) SELECT id, liste FROM contacts WHERE liste IS NOT NULL AND liste <> '';`,
 ];
 
 db.exec(`CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, appliquee_le TEXT NOT NULL DEFAULT (datetime('now')))`);

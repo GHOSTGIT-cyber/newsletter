@@ -155,6 +155,27 @@
     });
   });
 
+  // ── Marque : logo, onglets et pied de page (réglages → Marques) ──
+  const choixMarque = document.getElementById("choix-marque");
+  if (choixMarque) {
+    choixMarque.addEventListener("change", async () => {
+      afficher("Enregistrement…", "attente");
+      try {
+        const rep = await fetch(`/api/newsletters/${id}/contenu`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chemin: "meta.marque", valeur: choixMarque.value }),
+        });
+        if (!rep.ok) throw new Error((await rep.json().catch(() => ({}))).erreur || `HTTP ${rep.status}`);
+        const html = await fetch(`/newsletters/${id}/cadre`).then((r) => r.text());
+        afficherApercu(html);
+        afficher(`Enregistré à ${heure()}`, "ok");
+      } catch (e) {
+        afficher(`Erreur d'enregistrement : ${e.message}`, "erreur");
+      }
+    });
+  }
+
   async function toutEnregistrer() {
     for (const chemin of [...metaEnAttente.keys()]) await envoyerMeta(chemin);
     if (version !== versionEnregistree || minuterie) await enregistrer();
@@ -395,6 +416,55 @@
     return f;
   }
 
+  // ── Barre de mise en forme des zones de texte ───────────────────────────
+  // Elle entoure la sélection de marques (**gras**, {rouge}…{/}) que le
+  // serveur transforme en HTML compatible Gmail/Outlook (blocs.js, formater).
+  function barreFormat(zone, change, obj, cle) {
+    const styles = schema.styles || {};
+    const entourer = (avant, apres, exemple) => {
+      const d = zone.selectionStart, f = zone.selectionEnd;
+      const choisi = zone.value.slice(d, f) || exemple;
+      zone.focus();
+      zone.setSelectionRange(d, f);
+      // execCommand garde l'annulation (Ctrl+Z) du navigateur.
+      if (!document.execCommand("insertText", false, avant + choisi + apres)) {
+        zone.setRangeText(avant + choisi + apres, d, f, "end");
+      }
+      zone.setSelectionRange(d + avant.length, d + avant.length + choisi.length);
+      obj[cle] = zone.value;
+      change();
+    };
+    const bouton = (texte, titre, avant, apres, classe) =>
+      el("button", { type: "button", class: "bf " + (classe || ""), title: titre, "aria-label": titre, text: texte,
+        onmousedown: (e) => e.preventDefault(), onclick: () => entourer(avant, apres, "texte") });
+    const menu = (titre, genre, rendu) => {
+      const s = el("select", { class: "bf-menu", title: titre, "aria-label": titre });
+      s.append(el("option", { value: "", text: titre }));
+      for (const [nom, st] of Object.entries(styles)) if (st.genre === genre) s.append(el("option", { value: nom, text: st.nom }));
+      s.addEventListener("change", () => {
+        if (s.value) entourer(`{${s.value}}`, "{/}", "texte");
+        s.value = "";
+      });
+      return s;
+    };
+    const barre = el("div", { class: "barre-format", role: "toolbar", "aria-label": "Mise en forme" },
+      bouton("G", "Gras", "**", "**", "bf-gras"),
+      bouton("I", "Italique", "*", "*", "bf-ital"),
+      bouton("S", "Souligné", "__", "__", "bf-soul"),
+      el("button", { type: "button", class: "bf", title: "Lien", "aria-label": "Lien", text: "🔗", onmousedown: (e) => e.preventDefault(),
+        onclick: () => { const u = prompt("Adresse du lien (https://…)", "https://"); if (u && u !== "https://") entourer("[", `](${u.trim()})`, "texte du lien"); } }),
+    );
+    const couleurs = el("span", { class: "bf-couleurs", "aria-label": "Couleur du texte" });
+    for (const [nom, st] of Object.entries(styles)) {
+      if (st.genre !== "couleur") continue;
+      const hex = (st.css.match(/#[0-9a-f]{6}/i) || ["#000"])[0];
+      couleurs.append(el("button", { type: "button", class: "bf-pastille", title: "Couleur : " + st.nom, "aria-label": "Couleur : " + st.nom,
+        style: `background:${hex}`, onmousedown: (e) => e.preventDefault(), onclick: () => entourer(`{${nom}}`, "{/}", "texte") }));
+    }
+    barre.append(couleurs, menu("Taille", "taille"), menu("Police", "police"));
+    return barre;
+  }
+
   function champ(c, obj, change, refaire) {
     const libelle = (enfant) => el("label", { class: "champ-bloc" }, el("span", { class: "libelle", text: c.libelle }), enfant);
 
@@ -409,9 +479,15 @@
         const zone = el("textarea", { rows: c.grand ? 8 : 3, oninput: (e) => { obj[c.cle] = e.target.value; change(); } });
         zone.value = obj[c.cle] ?? "";
         const l = libelle(zone);
-        if (c.formatage || c.cle === "titre") {
-          l.append(el("span", { class: "astuce discret", text: c.formatage ? "**gras** · [texte du lien](https://…) · ligne vide = nouveau paragraphe" : "Entrée = retour à la ligne" }));
+        if (c.formatage) {
+          // La barre va avant la zone, sous le libellé ; hors du <label> pour
+          // qu'un clic sur un bouton ne donne pas le focus à la zone avant d'agir.
+          const groupe = el("div", { class: "champ-bloc avec-barre" });
+          groupe.append(el("span", { class: "libelle", text: c.libelle }), barreFormat(zone, change, obj, c.cle), zone);
+          groupe.append(el("span", { class: "astuce discret", text: "Sélectionnez du texte puis un bouton. Ligne vide = nouveau paragraphe." }));
+          return groupe;
         }
+        if (c.cle === "titre") l.append(el("span", { class: "astuce discret", text: "Entrée = retour à la ligne" }));
         return l;
       }
 

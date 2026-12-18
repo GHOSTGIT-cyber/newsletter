@@ -3,7 +3,7 @@
  */
 import { Router } from "express";
 import { db } from "../db.js";
-import { STATUTS, lireListe, importer, ajouter, changerStatut, compteParStatut, listes } from "../contacts.js";
+import { STATUTS, lireListe, importer, ajouter, changerStatut, compteParStatut, listes, listesParContact, creerListe, supprimerListe, ajouterALaListe, retirerDeLaListe } from "../contacts.js";
 
 const r = Router();
 
@@ -33,26 +33,36 @@ function extraireChamp(corpsBrut, frontiere, nom) {
   return "";
 }
 
-r.get("/contacts", (req, res) => {
-  const filtre = String(req.query.statut || "");
-  const liste = String(req.query.liste || "");
+// Données communes de la page Contacts.
+const SANS_LISTE = "NOT EXISTS (SELECT 1 FROM contact_listes x WHERE x.contact_id = contacts.id)";
+function pageContacts({ filtre = "", liste = "" } = {}) {
   const ou = [];
   const args = [];
   if (STATUTS[filtre]) { ou.push("statut = ?"); args.push(filtre); }
-  if (liste === "__aucune") ou.push("(liste IS NULL OR liste = '')");
-  else if (liste) { ou.push("liste = ?"); args.push(liste); }
+  if (liste === "__aucune") ou.push(SANS_LISTE);
+  else if (liste) { ou.push("id IN (SELECT contact_id FROM contact_listes WHERE liste = ?)"); args.push(liste); }
+  const parContact = listesParContact();
   const contacts = db
-    .prepare(`SELECT * FROM contacts ${ou.length ? "WHERE " + ou.join(" AND ") : ""} ORDER BY (liste IS NULL OR liste = ''), liste COLLATE NOCASE, email`)
-    .all(...args);
-  res.render("contacts", {
+    .prepare(`SELECT * FROM contacts ${ou.length ? "WHERE " + ou.join(" AND ") : ""} ORDER BY email`)
+    .all(...args)
+    .map((c) => ({ ...c, listes: parContact.get(c.id) || [] }));
+  return {
     contacts,
     comptes: compteParStatut(),
     listes: listes(),
     listeFiltre: liste,
-    ongletAjout: req.query.onglet === "ajout",
-    sansListe: db.prepare("SELECT COUNT(*) AS n FROM contacts WHERE liste IS NULL OR liste = ''").get().n,
+    sansListe: db.prepare(`SELECT COUNT(*) AS n FROM contacts WHERE ${SANS_LISTE}`).get().n,
     filtre,
     STATUTS,
+  };
+}
+
+r.get("/contacts", (req, res) => {
+  const filtre = String(req.query.statut || "");
+  const liste = String(req.query.liste || "");
+  res.render("contacts", {
+    ...pageContacts({ filtre, liste }),
+    ongletAjout: req.query.onglet === "ajout",
     rapport: null,
     message: req.query.m || null,
     erreur: req.query.e || null,
@@ -75,34 +85,46 @@ r.post("/contacts/import", async (req, res) => {
   const nomListe = extraireChamp(brut, m[1] || m[2], "liste") || null;
   const rapport = importer(liste, { source, date, nomListe });
   res.render("contacts", {
-    contacts: db.prepare("SELECT * FROM contacts ORDER BY (liste IS NULL OR liste = ''), liste COLLATE NOCASE, email").all(),
-    comptes: compteParStatut(),
-    listes: listes(),
-    listeFiltre: "",
+    ...pageContacts(),
     ongletAjout: true,
-    sansListe: db.prepare("SELECT COUNT(*) AS n FROM contacts WHERE liste IS NULL OR liste = ''").get().n,
-    filtre: "",
-    STATUTS,
     rapport,
     message: null,
     erreur: null,
   });
 });
 
-// Change un contact de liste (menu déroulant du tableau).
-r.post("/contacts/:id/liste", (req, res) => {
-  const nom = String(req.body.liste || "").trim().slice(0, 60);
-  db.prepare("UPDATE contacts SET liste = ? WHERE id = ?").run(nom || null, Number(req.params.id));
-  res.redirect(req.get("referer") || "/contacts");
+// Listes : un contact peut être dans plusieurs listes (décembre 2026).
+const retour = (req, fallback = "/contacts") => {
+  const ref = req.get("referer") || "";
+  try { const u = new URL(ref); return u.pathname.startsWith("/contacts") ? u.pathname + u.search : fallback; } catch { return fallback; }
+};
+
+// Ajoute un contact à une liste (menu « + liste » du tableau).
+r.post("/contacts/:id/listes/ajouter", (req, res) => {
+  ajouterALaListe(Number(req.params.id), req.body.liste);
+  res.redirect(retour(req));
 });
 
-// Retire l'étiquette d'une liste. Les contacts restent, seul le rangement
-// disparaît — on ne supprime jamais un contact par ce chemin.
+// Retire un contact d'une liste. Le contact est conservé.
+r.post("/contacts/:id/listes/retirer", (req, res) => {
+  retirerDeLaListe(Number(req.params.id), req.body.liste);
+  res.redirect(retour(req));
+});
+
+// Crée une liste vide, prête à recevoir des contacts.
+r.post("/contacts/listes/creer", (req, res) => {
+  const nom = creerListe(req.body.liste);
+  if (!nom) return res.redirect("/contacts?e=" + encodeURIComponent("Donnez un nom à la liste."));
+  res.redirect("/contacts?liste=" + encodeURIComponent(nom) + "&m=" + encodeURIComponent(`Liste « ${nom} » créée.`));
+});
+
+// Supprime une liste. Les contacts restent, seul le rangement disparaît —
+// on ne supprime jamais un contact par ce chemin.
 r.post("/contacts/listes/retirer", (req, res) => {
   const nom = String(req.body.liste || "").trim();
   if (!nom) return res.redirect("/contacts");
-  const n = db.prepare("UPDATE contacts SET liste = NULL WHERE liste = ?").run(nom).changes;
-  res.redirect("/contacts?m=" + encodeURIComponent(`Liste « ${nom} » retirée de ${n} contact${n > 1 ? "s" : ""}. Aucun contact supprimé.`));
+  const n = supprimerListe(nom);
+  res.redirect("/contacts?m=" + encodeURIComponent(`Liste « ${nom} » supprimée (${n} contact${n > 1 ? "s" : ""} rangé${n > 1 ? "s" : ""} dedans). Aucun contact supprimé.`));
 });
 
 r.post("/contacts", (req, res) => {
@@ -125,7 +147,7 @@ r.post("/contacts/:id/supprimer", (req, res) => {
 });
 
 r.get("/contacts/export", (req, res) => {
-  const lignes = db.prepare("SELECT email, nom, liste, statut, statut_date, consentement_date, consentement_source FROM contacts ORDER BY (liste IS NULL OR liste = ''), liste COLLATE NOCASE, email").all();
+  const lignes = db.prepare("SELECT email, nom, (SELECT group_concat(x.liste, ' | ') FROM contact_listes x WHERE x.contact_id = contacts.id) AS liste, statut, statut_date, consentement_date, consentement_source FROM contacts ORDER BY email").all();
   const csv = [
     "email,nom,liste,statut,statut_date,consentement_date,consentement_source",
     ...lignes.map((l) =>

@@ -211,7 +211,8 @@ function lignesSuivi(newsletterId, filtre) {
   const f = FILTRES[filtre] || FILTRES.cliques;
   return db
     .prepare(
-      `SELECT e.email, e.statut, e.ouvert_le, e.clique_le, c.nom, c.liste
+      `SELECT e.email, e.statut, e.ouvert_le, e.clique_le, c.nom,
+              (SELECT group_concat(x.liste, ' · ') FROM contact_listes x WHERE x.contact_id = c.id) AS liste
        FROM envois e LEFT JOIN contacts c ON c.id = e.contact_id
        WHERE e.newsletter_id = ? AND ${f.ou}
        ORDER BY e.clique_le DESC, e.ouvert_le DESC, e.email`

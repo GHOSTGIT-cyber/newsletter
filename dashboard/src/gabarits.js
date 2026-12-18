@@ -172,7 +172,10 @@ export function extraire(html) {
 /** Les chemins qu'un PATCH a le droit de modifier. */
 export function cheminsAutorises(g) {
   const s = new Set(["meta.objet"]);
-  if (g.libre) s.add("meta.preheader");
+  if (g.libre) {
+    s.add("meta.preheader");
+    s.add("meta.marque");
+  }
   for (const z of g.zones) {
     if (z.type === "image") {
       s.add(`${z.chemin}.src`);

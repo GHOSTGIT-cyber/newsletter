@@ -82,7 +82,11 @@ export function lireListe(contenu) {
  * Importe une liste. Les contacts déjà désabonnés sont comptés « protégés » et
  * laissés intacts ; les nouveaux arrivent en `actif`.
  */
-/** Les listes existantes, avec le nombre de contacts actifs de chacune. */
+/**
+ * Les listes existantes, avec le nombre de contacts actifs de chacune.
+ * Depuis décembre 2026 un contact peut être dans plusieurs listes
+ * (table contact_listes), et une liste peut être vide (table listes).
+ */
 export function listes() {
   // L'état se rapporte à la campagne la plus récente, toutes listes
   // confondues : une vieille newsletter de test reçue par une seule adresse
@@ -97,8 +101,11 @@ export function listes() {
   if (!recente) {
     return db
       .prepare(
-        `SELECT liste, COUNT(*) AS total, SUM(statut = 'actif') AS actifs
-         FROM contacts WHERE liste IS NOT NULL AND liste <> '' GROUP BY liste ORDER BY liste`
+        `SELECT l.nom AS liste, COUNT(c.id) AS total, COALESCE(SUM(c.statut = 'actif'), 0) AS actifs
+         FROM listes l
+         LEFT JOIN contact_listes cl ON cl.liste = l.nom
+         LEFT JOIN contacts c ON c.id = cl.contact_id
+         GROUP BY l.nom ORDER BY l.nom COLLATE NOCASE`
       )
       .all()
       .map((l) => ({ ...l, derniere_newsletter: null, dernier_envoi: null, recus: 0, echecs: 0, complete: false }));
@@ -107,17 +114,19 @@ export function listes() {
   // « envoyée » quand tous ses contacts actifs ont été traités.
   const etats = db
     .prepare(
-      `SELECT c.liste, COUNT(*) AS total,
-        SUM(c.statut = 'actif') AS actifs,
-        SUM(c.statut = 'actif' AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id)) AS jamais,
-        SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut IN ('envoye','livre'))) AS recus,
-        SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut = 'attente')) AS attente,
-        SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut = 'echec')
-            AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut IN ('envoye','livre','attente'))) AS echecs,
-        (SELECT MAX(e.envoye_le) FROM envois e JOIN contacts c2 ON c2.id = e.contact_id
-          WHERE e.newsletter_id = $n AND c2.liste = c.liste AND e.statut IN ('envoye','livre')) AS dernier
-       FROM contacts c WHERE c.liste IS NOT NULL AND c.liste <> ''
-       GROUP BY c.liste ORDER BY c.liste`
+      `SELECT l.nom AS liste, COUNT(c.id) AS total,
+        COALESCE(SUM(c.statut = 'actif'), 0) AS actifs,
+        COALESCE(SUM(c.statut = 'actif' AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id)), 0) AS jamais,
+        COALESCE(SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut IN ('envoye','livre'))), 0) AS recus,
+        COALESCE(SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut = 'attente')), 0) AS attente,
+        COALESCE(SUM(EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut = 'echec')
+            AND NOT EXISTS (SELECT 1 FROM envois e WHERE e.newsletter_id = $n AND e.contact_id = c.id AND e.statut IN ('envoye','livre','attente'))), 0) AS echecs,
+        (SELECT MAX(e.envoye_le) FROM envois e JOIN contact_listes x ON x.contact_id = e.contact_id
+          WHERE e.newsletter_id = $n AND x.liste = l.nom AND e.statut IN ('envoye','livre')) AS dernier
+       FROM listes l
+       LEFT JOIN contact_listes cl ON cl.liste = l.nom
+       LEFT JOIN contacts c ON c.id = cl.contact_id
+       GROUP BY l.nom ORDER BY l.nom COLLATE NOCASE`
     )
     .all({ n: recente.id });
   return etats.map((l) => {
@@ -131,16 +140,58 @@ export function listes() {
   });
 }
 
-/** Range des adresses dans une liste. Les adresses inconnues sont ignorées. */
+/** Nettoie un nom de liste ; "" si inutilisable. */
+export const nomDeListe = (nom) => String(nom || "").replace(/\s+/g, " ").trim().slice(0, 60);
+
+/** Crée une liste vide (sans effet si elle existe déjà). Renvoie son nom ou "". */
+export function creerListe(nom) {
+  const n = nomDeListe(nom);
+  if (n) db.prepare("INSERT OR IGNORE INTO listes (nom) VALUES (?)").run(n);
+  return n;
+}
+
+/** Supprime une liste : les contacts restent, seul le rangement disparaît. */
+export function supprimerListe(nom) {
+  const n = nomDeListe(nom);
+  const retires = db.prepare("SELECT COUNT(*) AS n FROM contact_listes WHERE liste = ?").get(n).n;
+  db.prepare("DELETE FROM listes WHERE nom = ?").run(n);
+  return retires;
+}
+
+/** Ajoute un contact à une liste (créée au besoin). */
+export function ajouterALaListe(contactId, nom) {
+  const n = creerListe(nom);
+  if (!n) return false;
+  return db.prepare("INSERT OR IGNORE INTO contact_listes (contact_id, liste) VALUES (?, ?)").run(contactId, n).changes > 0;
+}
+
+/** Retire un contact d'une liste. Le contact lui-même n'est jamais supprimé ici. */
+export function retirerDeLaListe(contactId, nom) {
+  return db.prepare("DELETE FROM contact_listes WHERE contact_id = ? AND liste = ?").run(contactId, nomDeListe(nom)).changes > 0;
+}
+
+/** Les listes de chaque contact : Map id → [noms]. */
+export function listesParContact() {
+  const m = new Map();
+  for (const r of db.prepare("SELECT contact_id, liste FROM contact_listes ORDER BY liste COLLATE NOCASE").all()) {
+    if (!m.has(r.contact_id)) m.set(r.contact_id, []);
+    m.get(r.contact_id).push(r.liste);
+  }
+  return m;
+}
+
+/** Range des adresses dans une liste (en plus de leurs autres listes). Les adresses inconnues sont ignorées. */
 export function affecterListe(emails, nomListe) {
-  const nom = String(nomListe || "").trim().slice(0, 60);
-  const majListe = db.prepare("UPDATE contacts SET liste = ? WHERE email = ?");
+  const nom = creerListe(nomListe);
+  if (!nom) return 0;
+  const lire = db.prepare("SELECT id FROM contacts WHERE email = ?");
+  const ranger = db.prepare("INSERT OR IGNORE INTO contact_listes (contact_id, liste) VALUES (?, ?)");
   let touches = 0;
   db.exec("BEGIN");
   try {
     for (const e of emails) {
-      const r = majListe.run(nom || null, String(e).toLowerCase().trim());
-      touches += r.changes;
+      const c = lire.get(String(e).toLowerCase().trim());
+      if (c) touches += ranger.run(c.id, nom).changes;
     }
     db.exec("COMMIT");
   } catch (e) {
@@ -160,14 +211,18 @@ export function importer(liste, { source = "import", date = null, nomListe = nul
      VALUES (?, ?, 'actif', 'import', ?, ?, ?)`
   );
   const completerNom = db.prepare("UPDATE contacts SET nom = ? WHERE id = ? AND (nom IS NULL OR nom = '')");
-  const rangerListe = db.prepare("UPDATE contacts SET liste = ? WHERE id = ?");
-  const nom_liste = nomListe ? String(nomListe).trim().slice(0, 60) : null;
+  // Ranger dans une liste AJOUTE cette liste au contact : depuis décembre 2026
+  // un contact peut appartenir à plusieurs listes, il ne « change » plus de liste.
+  const creer = db.prepare("INSERT OR IGNORE INTO listes (nom) VALUES (?)");
+  const lier = db.prepare("INSERT OR IGNORE INTO contact_listes (contact_id, liste) VALUES (?, ?)");
+  const rangerListe = { run: (nom, id) => { creer.run(nom); lier.run(id, nom); } };
+  const nom_liste = nomListe ? nomDeListe(nomListe) || null : null;
 
   db.exec("BEGIN");
   try {
     for (const { email, nom, liste: listeLigne } of liste) {
       // Une colonne « liste » dans le fichier prime sur le choix global.
-      const cible = (listeLigne && String(listeLigne).trim().slice(0, 60)) || nom_liste;
+      const cible = (listeLigne && nomDeListe(listeLigne)) || nom_liste;
       if (!emailValide(email)) {
         rapport.invalides++;
         rapport.details.push({ email, resultat: "adresse invalide" });
@@ -181,8 +236,7 @@ export function importer(liste, { source = "import", date = null, nomListe = nul
         } else {
           rapport.existants++;
           if (nom) completerNom.run(nom, existant.id);
-          // Un contact déjà connu change quand même de liste : c'est le but
-          // quand on réimporte un découpage en plusieurs envois.
+          // Un contact déjà connu est quand même ajouté à la liste choisie.
           if (cible) rangerListe.run(cible, existant.id);
         }
         continue;

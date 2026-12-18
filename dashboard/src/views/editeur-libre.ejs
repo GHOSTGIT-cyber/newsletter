@@ -50,6 +50,11 @@
       <div class="ligne"><span class="etiquette">Aperçu</span>
         <span class="champ" <%- lectureSeule ? '' : 'contenteditable="plaintext-only"' %> data-chemin="meta.preheader" spellcheck="true" data-vide="Texte affiché sous l'objet"><%= n.contenu.meta?.preheader || '' %></span>
         <span class="discret info">texte affiché sous l'objet dans la boîte de réception</span></div>
+      <div class="ligne"><span class="etiquette">Marque</span>
+        <select id="choix-marque" class="choix-marque" <%- lectureSeule ? 'disabled' : '' %> aria-label="Marque : logo, onglets et pied de page">
+          <% for (const m of marques) { %><option value="<%= m.id %>" <%- m.id === marqueChoisie ? 'selected' : '' %>><%= m.nom %></option><% } %>
+        </select>
+        <a href="/reglages/marques" class="discret info" target="_blank">logo, onglets et pied de page →</a></div>
     </div>
     <iframe id="cadre" title="Aperçu de la newsletter"></iframe>
   </section>

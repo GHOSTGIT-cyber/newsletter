@@ -6,7 +6,8 @@ import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import { db, reglage } from "../db.js";
 import { CATALOGUE, LIBRE, nomGabarit, gabarit, rendre, lire, ecrire, cheminsAutorises } from "../gabarits.js";
-import { TYPES, COULEURS, MODELES, MAX_BLOCS, contenuModele, nettoyerBlocs } from "../blocs.js";
+import { lireMarques, marque } from "../marques.js";
+import { TYPES, COULEURS, STYLES_TEXTE, MODELES, MAX_BLOCS, contenuModele, nettoyerBlocs } from "../blocs.js";
 
 const r = Router();
 
@@ -95,7 +96,12 @@ r.get("/newsletters/:id", (req, res) => {
   const g = gabarit(n.gabarit);
   const lectureSeule = n.statut !== "brouillon";
   if (g.libre) {
-    return res.render("editeur-libre", { n, g, lectureSeule, schema: { types: TYPES, couleurs: COULEURS, max: MAX_BLOCS } });
+    return res.render("editeur-libre", {
+      n, g, lectureSeule,
+      marques: lireMarques().map((m) => ({ id: m.id, nom: m.nom })),
+      marqueChoisie: marque(n.contenu.meta?.marque).id,
+      schema: { types: TYPES, couleurs: COULEURS, styles: STYLES_TEXTE, max: MAX_BLOCS },
+    });
   }
   res.render("editeur", { n, g, lectureSeule });
 });
@@ -129,6 +135,9 @@ r.patch("/api/newsletters/:id/contenu", (req, res) => {
   }
   if (typeof valeur !== "string" || valeur.length > 5000) {
     return res.status(400).json({ erreur: "Valeur invalide" });
+  }
+  if (chemin === "meta.marque" && !lireMarques().some((m) => m.id === valeur)) {
+    return res.status(400).json({ erreur: "Marque inconnue" });
   }
   ecrire(n.contenu, chemin, valeur);
   sauver(n);

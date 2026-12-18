@@ -12,6 +12,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { marque } from "./marques.js";
 
 // ── Charte ─────────────────────────────────────────────────────────────────
 const F_TITRE = "'Oswald','Arial Narrow',Arial,sans-serif";
@@ -24,6 +25,32 @@ export const COULEURS = [
   { valeur: "#111111", nom: "Noir" },
   { valeur: "#1cc4bf", nom: "Turquoise" },
 ];
+
+// Mise en forme dans le texte, ajoutée en décembre 2026 pour Anna.
+// Balises {nom}…{/} (imbriquables) ; *italique* et __souligné__ en plus de **gras**.
+// Couleurs et tailles fixes : des valeurs sûres dans Gmail et Outlook.
+export const STYLES_TEXTE = {
+  turquoise: { nom: "Turquoise", genre: "couleur", css: "color:#1cc4bf;" },
+  rouge: { nom: "Rouge", genre: "couleur", css: "color:#d93025;" },
+  orange: { nom: "Orange", genre: "couleur", css: "color:#e8710a;" },
+  vert: { nom: "Vert", genre: "couleur", css: "color:#188038;" },
+  gris: { nom: "Gris", genre: "couleur", css: "color:#6b6b6b;" },
+  noir: { nom: "Noir", genre: "couleur", css: "color:#111111;" },
+  blanc: { nom: "Blanc", genre: "couleur", css: "color:#ffffff;" },
+  petit: { nom: "Petit", genre: "taille", css: "font-size:13px; line-height:20px;" },
+  grand: { nom: "Grand", genre: "taille", css: "font-size:20px; line-height:30px;" },
+  "tres-grand": { nom: "Très grand", genre: "taille", css: "font-size:26px; line-height:36px;" },
+  titre: { nom: "Oswald (titres)", genre: "police", css: `font-family:${F_TITRE}; letter-spacing:0.3px;` },
+  serif: { nom: "Georgia (classique)", genre: "police", css: "font-family:Georgia,'Times New Roman',serif;" },
+};
+const RE_BALISE = new RegExp(`\\{(${Object.keys(STYLES_TEXTE).join("|")})\\}([^{}]*?)\\{\\/\\}`, "g");
+
+// Police d'un bloc texte entier.
+export const POLICES = {
+  corps: F_CORPS,
+  titre: F_TITRE,
+  serif: "Georgia,'Times New Roman',serif",
+};
 
 // ── Description des blocs ──────────────────────────────────────────────────
 // Types de champ : texte (une ligne), zone (plusieurs lignes), url, image
@@ -67,6 +94,10 @@ export const TYPES = {
     champs: [
       { cle: "texte", type: "zone", libelle: "Texte", defaut: "Votre texte ici.", grand: true, formatage: true },
       alignement("gauche"),
+      {
+        cle: "police", type: "choix", libelle: "Police", defaut: "corps",
+        options: [{ valeur: "corps", nom: "Assistant" }, { valeur: "titre", nom: "Oswald" }, { valeur: "serif", nom: "Georgia" }],
+      },
       fond(),
     ],
   },
@@ -216,19 +247,37 @@ function palette(fondHex) {
   };
 }
 
-/** Texte → HTML : paragraphes, retours à la ligne, **gras**, [lien](url). */
+/**
+ * Texte → HTML : paragraphes, retours à la ligne, **gras**, *italique*,
+ * __souligné__, [lien](url) et balises {couleur|taille|police}…{/}.
+ */
 function formater(texte, couleurLien, { paragraphes = false, styleP = "" } = {}) {
-  const ligne = (t) =>
-    echapper(t)
+  const ligne = (t) => {
+    // Les adresses des liens sont mises de côté : un « _ » ou un « * » dans
+    // une URL ne doit pas devenir de la mise en forme.
+    const urls = [];
+    let h = echapper(t).replace(/\]\(([^)\s]+?)\)/g, (tout, url) => `](\u0001${urls.push(url) - 1}\u0001)`);
+    h = h
       .replace(/\*\*([^*\n]+?)\*\*/g, '<strong style="font-weight:700;">$1</strong>')
-      .replace(/\[([^\]\n]+?)\]\(([^)\s]+?)\)/g, (tout, libelle, url) => {
+      .replace(/(^|[^*\w])\*(?=\S)([^*\n]+?)\*(?!\*)/g, '$1<em style="font-style:italic;">$2</em>')
+      .replace(/__(?=\S)([^\n]+?)__/g, '<span style="text-decoration:underline;">$1</span>');
+    // Balises imbriquées : on remplace de l'intérieur vers l'extérieur.
+    for (let avant = ""; avant !== h; ) {
+      avant = h;
+      h = h.replace(RE_BALISE, (tout, nom, contenu) => `<span style="${STYLES_TEXTE[nom].css}">${contenu}</span>`);
+    }
+    h = h.replace(/\{\/?[a-z-]*\}/g, (b) => (b === "{/}" || RE_NOM_BALISE.test(b) ? "" : b));
+    return h
+      .replace(/\[([^\]\n]+?)\]\(\u0001(\d+)\u0001\)/g, (tout, libelle, i) => {
         // L'URL a déjà été échappée ; on la décode pour la vérifier.
-        const brute = url.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+        const brute = urls[i].replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"');
         const sure = urlSure(brute);
         if (!sure) return libelle;
         return `<a href="${echapper(sure)}" target="_blank" style="color:${couleurLien}; text-decoration:underline;">${libelle}</a>`;
       })
+      .replace(/\u0001(\d+)\u0001/g, (tout, i) => urls[i])
       .replace(/\n/g, "<br />");
+  };
   const t = String(texte ?? "").replace(/\r\n?/g, "\n").trim();
   if (!paragraphes) return ligne(t);
   const blocs = t.split(/\n\s*\n/).filter((p) => p.trim());
@@ -236,6 +285,7 @@ function formater(texte, couleurLien, { paragraphes = false, styleP = "" } = {})
     .map((p, i) => `<p style="${styleP} margin:0 0 ${i === blocs.length - 1 ? 0 : 16}px 0;">${ligne(p.trim())}</p>`)
     .join("\n");
 }
+const RE_NOM_BALISE = new RegExp(`^\\{(${Object.keys(STYLES_TEXTE).join("|")})\\}$`);
 
 /**
  * Cloudflare (devant le dashboard) remplace les liens « mailto: » par un lien
@@ -254,9 +304,14 @@ export function protegerMailto(html) {
 
 /** Texte sans les marques de mise en forme (version texte de l'email). */
 function sansMarques(t) {
+  const urls = [];
   return String(t ?? "")
+    .replace(/\[([^\]\n]+?)\]\(([^)\s]+?)\)/g, (tout, libelle, url) => `${libelle} (\u0001${urls.push(url) - 1}\u0001)`)
     .replace(/\*\*([^*\n]+?)\*\*/g, "$1")
-    .replace(/\[([^\]\n]+?)\]\(([^)\s]+?)\)/g, "$1 ($2)")
+    .replace(/(^|[^*\w])\*(?=\S)([^*\n]+?)\*(?!\*)/g, "$1$2")
+    .replace(/__(?=\S)([^\n]+?)__/g, "$1")
+    .replace(new RegExp(`\\{(?:${Object.keys(STYLES_TEXTE).join("|")})\\}|\\{\\/\\}`, "g"), "")
+    .replace(/\u0001(\d+)\u0001/g, (tout, i) => urls[i])
     .trim();
 }
 
@@ -374,7 +429,7 @@ const RENDUS = {
     const p = palette(b.fond);
     const align = ALIGN[b.align];
     return `<td class="px" bgcolor="${b.fond}" style="background-color:${b.fond}; padding:14px 44px 22px 44px;">
-      ${formater(b.texte, p.lien, { paragraphes: true, styleP: `font-family:${F_CORPS}; font-size:16px; line-height:28px; color:${p.corps}; text-align:${align};` })}
+      ${formater(b.texte, p.lien, { paragraphes: true, styleP: `font-family:${POLICES[b.police] || F_CORPS}; font-size:16px; line-height:28px; color:${p.corps}; text-align:${align};` })}
     </td>`;
   },
 
@@ -544,53 +599,25 @@ const ENTETE = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "
   </tr>
 
   <tr>
-    <td align="center" style="background-color:#000000; padding:30px 20px 22px 20px;">
-      <a href="https://liftfoils.fr/" target="_blank">
-        <img src="{{logo_lift}}" width="140" alt="Lift Foils France" style="width:140px; height:auto; margin:0 auto;" />
-      </a>
+    <td align="center" bgcolor="{{fond_marque}}" style="background-color:{{fond_marque}}; padding:30px 20px 22px 20px;">
+      {{logo_entete}}
     </td>
   </tr>
   <tr>
-    <td align="center" style="background-color:#000000; padding:0 12px 26px 12px;">
-      <table role="presentation" cellpadding="0" cellspacing="0">
-        <tr>
-          <td class="navcell" align="center" style="padding:0 14px; font-family:'Oswald','Arial Narrow',Arial,sans-serif; font-size:12px; letter-spacing:1.6px;"><a href="https://liftfoils.fr/efoil-lift5/" target="_blank" style="color:#ffffff; font-weight:600;">eFOILS</a></td>
-          <td class="navcell" align="center" style="padding:0 14px; font-family:'Oswald','Arial Narrow',Arial,sans-serif; font-size:12px; letter-spacing:1.6px;"><a href="https://liftfoils.fr/boutique/planches/" target="_blank" style="color:#ffffff; font-weight:600;">PLANCHES</a></td>
-          <td class="navcell" align="center" style="padding:0 14px; font-family:'Oswald','Arial Narrow',Arial,sans-serif; font-size:12px; letter-spacing:1.6px;"><a href="https://liftfoils.fr/boutique/ailes/" target="_blank" style="color:#ffffff; font-weight:600;">AILES</a></td>
-          <td class="navcell" align="center" style="padding:0 14px; font-family:'Oswald','Arial Narrow',Arial,sans-serif; font-size:12px; letter-spacing:1.6px;"><a href="https://liftfoils.fr/boutique/accessoires/" target="_blank" style="color:#ffffff; font-weight:600;">ACCESSOIRES</a></td>
-        </tr>
-      </table>
+    <td align="center" bgcolor="{{fond_marque}}" style="background-color:{{fond_marque}}; padding:0 12px 26px 12px;">
+      {{onglets}}
     </td>
   </tr>
 `;
 
 const PIED = `
   <tr>
-    <td align="center" class="px" style="background-color:#000000; padding:36px 44px 40px 44px; border-top:1px solid #1f1f1f;">
-      <img src="{{logo_lift}}" width="100" alt="Lift Foils France" style="width:100px; height:auto; margin:0 auto 20px auto;" />
+    <td align="center" class="px" bgcolor="{{fond_marque}}" style="background-color:{{fond_marque}}; padding:36px 44px 40px 44px; border-top:1px solid {{c_trait}};">
+      {{logo_pied}}
 
-      <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:0 auto 22px auto;">
-        <tr>
 {{icones}}
-        </tr>
-      </table>
 
-      <p style="margin:0 0 14px 0; font-family:'Assistant',Arial,Helvetica,sans-serif; font-size:13px; line-height:21px; color:#bdbdbd;">
-        Une question ? Répondez simplement à cet email, on lit tout.
-      </p>
-
-      <p style="margin:0 0 14px 0; font-family:'Assistant',Arial,Helvetica,sans-serif; font-size:13px; line-height:21px; color:#c2c2c2;">
-        Vous recevez cet email parce que vous vous êtes inscrit sur liftfoils.fr.<br />
-        Lift Foils France &nbsp;·&nbsp; SAV et stock à Cannes &nbsp;·&nbsp; 06 35 30 50 67<br />{{adresse_postale}}
-      </p>
-
-      <p style="margin:0; font-family:'Assistant',Arial,Helvetica,sans-serif; font-size:13px; line-height:21px;">
-        <a href="{{preview_url}}" target="_blank" style="color:#d6d6d6; text-decoration:underline;">Voir en ligne</a>
-        <span style="color:#6b6b6b;">&nbsp;&nbsp;·&nbsp;&nbsp;</span>
-        <a href="{{unsubscribe_url}}" target="_blank" style="color:#1cc4bf; text-decoration:underline;">Se désabonner</a>
-        <span style="color:#6b6b6b;">&nbsp;&nbsp;·&nbsp;&nbsp;</span>
-        <a href="https://liftfoils.fr/" target="_blank" style="color:#d6d6d6;">liftfoils.fr</a>
-      </p>
+{{pied_textes}}
     </td>
   </tr>
 
@@ -609,15 +636,88 @@ const URL_PUBLIQUE = (process.env.PUBLIC_URL || "http://localhost:3000").replace
 // Logo « Lift » blanc, sans la mention « retailer » (que Lift ne veut plus voir).
 // Tiré de black-logo-lift.png du site, passé en blanc sur fond transparent.
 export const URL_LOGO = `${URL_PUBLIQUE}/static/icones/logo-lift-blanc.png`;
-const ICONES_PIED = [
-  { fichier: "site", alt: "liftfoils.fr", href: "https://liftfoils.fr/" },
-  { fichier: "email", alt: "Email", href: "mailto:info@liftfoils.fr" },
-  { fichier: "whatsapp", alt: "WhatsApp", href: "https://wa.me/33635305067" },
-  { fichier: "instagram", alt: "Instagram", href: "https://www.instagram.com/efoil_cotedazur/" },
-];
-const HTML_ICONES = ICONES_PIED.map(
-  (i) => `          <td align="center" style="padding:0 7px;"><a href="${i.href}" target="_blank" style="text-decoration:none;"><img src="${URL_PUBLIQUE}/static/icones/${i.fichier}.png" width="40" height="40" alt="${i.alt}" style="width:40px; height:40px; display:block; border:0; font-family:Arial,sans-serif; font-size:10px; color:#ffffff;" /></a></td>`
-).join("\n");
+
+/**
+ * L'habillage d'une marque (marques.js) : logo, onglets, icônes et textes du
+ * pied. Tout ce qui vient des réglages est échappé ici.
+ */
+function habillage(m, adressePostale) {
+  const clair = (m.fond || "#000000").toLowerCase() === "#ffffff";
+  const c = clair
+    ? { onglet: "#111111", texte1: "#4a4a4a", texte2: "#5a5a5a", lien: "#333333", sep: "#b0b0b0", trait: "#e2e2e2" }
+    : { onglet: "#ffffff", texte1: "#bdbdbd", texte2: "#c2c2c2", lien: "#d6d6d6", sep: "#6b6b6b", trait: "#1f1f1f" };
+  const nom = echapper(m.nom || "");
+  const img = (largeur, marge) =>
+    m.logo
+      ? `<img src="${echapper(m.logo)}" width="${largeur}" alt="${nom}" style="width:${largeur}px; height:auto; margin:${marge}; border:0;" />`
+      : `<p style="margin:${marge}; font-family:${F_TITRE}; font-size:${largeur > 120 ? 26 : 18}px; line-height:1.2; font-weight:700; letter-spacing:1.5px; color:${c.onglet}; text-transform:uppercase;">${nom}</p>`;
+  const logoLien = urlSure(m.logoLien);
+  const logoEntete = logoLien ? `<a href="${echapper(logoLien)}" target="_blank">${img(140, "0 auto")}</a>` : img(140, "0 auto");
+
+  const onglets = (m.onglets || [])
+    .map((o) => ({ libelle: o.libelle, url: urlSure(o.url) }))
+    .filter((o) => o.libelle && o.url)
+    .map(
+      (o) =>
+        `<td class="navcell" align="center" style="padding:0 14px; font-family:'Oswald','Arial Narrow',Arial,sans-serif; font-size:12px; letter-spacing:1.6px;"><a href="${echapper(o.url)}" target="_blank" style="color:${c.onglet}; font-weight:600;">${echapper(o.libelle)}</a></td>`
+    );
+  const htmlOnglets = onglets.length
+    ? `<table role="presentation" cellpadding="0" cellspacing="0">\n        <tr>\n          ${onglets.join("\n          ")}\n        </tr>\n      </table>`
+    : "&nbsp;";
+
+  const icones = [
+    { fichier: "site", alt: m.siteLibelle || "Site", href: urlSure(m.site) },
+    { fichier: "email", alt: "Email", href: m.email ? `mailto:${m.email}` : "" },
+    { fichier: "whatsapp", alt: "WhatsApp", href: urlSure(m.whatsapp) },
+    { fichier: "instagram", alt: "Instagram", href: urlSure(m.instagram) },
+  ].filter((i) => i.href);
+  const htmlIcones = icones.length
+    ? `      <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:0 auto 22px auto;">
+        <tr>
+${icones
+  .map(
+    (i) =>
+      `          <td align="center" style="padding:0 7px;"><a href="${echapper(i.href)}" target="_blank" style="text-decoration:none;"><img src="${URL_PUBLIQUE}/static/icones/${i.fichier}.png" width="40" height="40" alt="${echapper(i.alt)}" style="width:40px; height:40px; display:block; border:0; font-family:Arial,sans-serif; font-size:10px; color:${c.onglet};" /></a></td>`
+  )
+  .join("\n")}
+        </tr>
+      </table>`
+    : "";
+
+  const P = `font-family:${F_CORPS}; font-size:13px; line-height:21px;`;
+  const adresse = m.adresse || adressePostale;
+  const lignesMention = [
+    m.mention && echapper(m.mention),
+    m.coordonnees && echapper(m.coordonnees).replace(/ · /g, " &nbsp;·&nbsp; "),
+    adresse ? echapper(adresse) : "[adresse postale à renseigner dans les réglages]",
+  ].filter(Boolean);
+  const site = urlSure(m.site);
+  const textes = [
+    m.question ? `      <p style="margin:0 0 14px 0; ${P} color:${c.texte1};">\n        ${echapper(m.question)}\n      </p>` : "",
+    `      <p style="margin:0 0 14px 0; ${P} color:${c.texte2};">\n        ${lignesMention.join("<br />\n        ")}\n      </p>`,
+    `      <p style="margin:0; ${P}">
+        <a href="{{preview_url}}" target="_blank" style="color:${c.lien}; text-decoration:underline;">Voir en ligne</a>
+        <span style="color:${c.sep};">&nbsp;&nbsp;·&nbsp;&nbsp;</span>
+        <a href="{{unsubscribe_url}}" target="_blank" style="color:#1cc4bf; text-decoration:underline;">Se désabonner</a>${
+          site
+            ? `
+        <span style="color:${c.sep};">&nbsp;&nbsp;·&nbsp;&nbsp;</span>
+        <a href="${echapper(site)}" target="_blank" style="color:${c.lien};">${echapper(m.siteLibelle || site.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>`
+            : ""
+        }
+      </p>`,
+  ].filter(Boolean);
+
+  return {
+    fond: clair ? "#ffffff" : "#000000",
+    trait: c.trait,
+    logoEntete,
+    logoPied: img(100, "0 auto 20px auto"),
+    onglets: htmlOnglets,
+    icones: htmlIcones,
+    textes: textes.join("\n\n"),
+  };
+}
 
 /**
  * Rend une newsletter en mise en page libre.
@@ -643,16 +743,23 @@ export function rendreLibre(contenu, options = {}) {
 
   // Les remplacements passent par une fonction : un « $ » tapé dans un texte
   // ne doit pas être interprété par String.replace.
+  // Habillage de la marque choisie (Lift Foils par défaut) : logo, onglets, pied.
+  const m = marque(contenu.meta?.marque);
+  const h = habillage(m, adressePostale);
+  // Les textes de l'habillage passent en premier : ils contiennent
+  // {{preview_url}} et {{unsubscribe_url}}, remplis juste après.
   let html = (ENTETE + lignes.join("\n") + PIED)
-    .replace("{{titre}}", () => echapper(contenu.meta?.objet || "Lift Foils France"))
+    .replace("{{titre}}", () => echapper(contenu.meta?.objet || m.nom || "Newsletter"))
     .replace("{{preheader}}", () => echapper(contenu.meta?.preheader || ""))
-    .replace("{{icones}}", () => HTML_ICONES)
-    .replaceAll("{{logo_lift}}", () => URL_LOGO)
+    .replace("{{logo_entete}}", () => h.logoEntete)
+    .replace("{{onglets}}", () => h.onglets)
+    .replace("{{logo_pied}}", () => h.logoPied)
+    .replace("{{icones}}", () => h.icones)
+    .replace("{{pied_textes}}", () => h.textes)
+    .replaceAll("{{fond_marque}}", () => h.fond)
+    .replaceAll("{{c_trait}}", () => h.trait)
     .replaceAll("{{preview_url}}", () => echapper(previewUrl))
-    .replaceAll("{{unsubscribe_url}}", () => echapper(unsubscribeUrl))
-    .replaceAll("{{adresse_postale}}", () =>
-      adressePostale ? echapper(adressePostale) : "[adresse postale à renseigner dans les réglages]"
-    );
+    .replaceAll("{{unsubscribe_url}}", () => echapper(unsubscribeUrl));
 
   if (mode === "cadre") html = html.replace(/<\/body>/i, () => '<script src="/static/cadre-libre.js"></script>\n</body>');
   return protegerMailto(html);

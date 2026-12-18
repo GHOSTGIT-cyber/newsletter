@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { db, reglage, definirReglage, cheminBase } from "../db.js";
 import { hacher, verifier } from "../auth.js";
+import { lireMarques, enregistrerMarque, supprimerMarque, MAX_ONGLETS } from "../marques.js";
 
 const r = Router();
 
@@ -49,6 +50,36 @@ r.get("/reglages/sauvegarde", async (req, res) => {
   db.exec(`VACUUM INTO '${dest.replaceAll("\\", "/").replaceAll("'", "''")}'`);
   const nom = `newsletter-${new Date().toISOString().slice(0, 10)}.sqlite`;
   res.download(dest, nom, () => unlink(dest).catch(() => {}));
+});
+
+// ── Marques : en-tête et pied de page des newsletters ──────────────────────
+
+function marqueDuFormulaire(b) {
+  const onglets = [];
+  for (let i = 1; i <= MAX_ONGLETS; i++) onglets.push({ libelle: b[`onglet_libelle_${i}`], url: b[`onglet_url_${i}`] });
+  const champs = ["nom", "logo", "logoLien", "fond", "site", "siteLibelle", "email", "whatsapp", "instagram", "question", "mention", "coordonnees", "adresse"];
+  const m = { onglets };
+  for (const c of champs) m[c] = String(b[c] ?? "");
+  return m;
+}
+
+r.get("/reglages/marques", (req, res) => {
+  res.render("marques", {
+    marques: lireMarques(),
+    maxOnglets: MAX_ONGLETS,
+    ouverte: String(req.query.m || ""),
+    message: req.query.ok ? "Marque enregistrée." : req.query.supprimee ? "Marque supprimée." : null,
+  });
+});
+
+r.post("/reglages/marques", (req, res) => {
+  const m = enregistrerMarque(marqueDuFormulaire(req.body || {}), String(req.body?.id || "") || null);
+  res.redirect(`/reglages/marques?ok=1&m=${encodeURIComponent(m.id)}#marque-${encodeURIComponent(m.id)}`);
+});
+
+r.post("/reglages/marques/:id/supprimer", (req, res) => {
+  supprimerMarque(req.params.id);
+  res.redirect("/reglages/marques?supprimee=1");
 });
 
 export default r;

@@ -87,9 +87,15 @@
           </label>
           <button type="submit" class="principal">Importer</button>
         </form>
-        <p class="discret">Une adresse par ligne, ou un CSV avec une colonne <code>email</code> (et <code>nom</code>, <code>prenom</code>, <code>liste</code> si besoin). Une adresse déjà connue n'est jamais dupliquée : elle change simplement de liste.</p>
+        <p class="discret">Une adresse par ligne, ou un CSV avec une colonne <code>email</code> (et <code>nom</code>, <code>prenom</code>, <code>liste</code> si besoin). Une adresse déjà connue n'est jamais dupliquée : elle est simplement ajoutée à la liste choisie, en plus de ses autres listes.</p>
       </section>
       <section>
+        <h2>Créer une liste</h2>
+        <form method="post" action="/contacts/listes/creer">
+          <label>Nom de la nouvelle liste <input type="text" name="liste" maxlength="60" placeholder="ex. Clients Foil in Paris" required></label>
+          <button type="submit" class="principal">Créer la liste</button>
+        </form>
+        <p class="discret">Un contact peut être dans plusieurs listes. Rangez-y des contacts en important un fichier ci-contre, ou un par un avec « + liste » dans le tableau.</p>
         <h2>Ajouter un contact</h2>
         <form method="post" action="/contacts">
           <label>Adresse email <input type="email" name="email" required></label>
@@ -116,9 +122,9 @@
         </p>
       </div>
       <form method="post" action="/contacts/listes/retirer"
-            onsubmit="return confirm('Retirer l’étiquette « <%= ongletCourant.liste %> » ? Les contacts sont conservés, ils ne seront simplement plus rangés dans cette liste.')">
+            onsubmit="return confirm('Supprimer la liste « <%= ongletCourant.liste %> » ? Les contacts sont conservés, ils ne seront simplement plus rangés dans cette liste.')">
         <input type="hidden" name="liste" value="<%= ongletCourant.liste %>">
-        <button class="lien danger">Retirer cette liste</button>
+        <button class="lien danger">Supprimer cette liste</button>
       </form>
     </div>
     <% } %>
@@ -137,19 +143,27 @@
       <p class="vide">Aucun contact ici.</p>
     <% } else { %>
     <table class="tableau" id="table-contacts">
-      <thead><tr><th>Email</th><th>Nom</th><th>Liste</th><th>Statut</th><th>Ajouté le</th><th></th></tr></thead>
+      <thead><tr><th>Email</th><th>Nom</th><th>Listes</th><th>Statut</th><th>Ajouté le</th><th></th></tr></thead>
       <tbody>
       <% for (const c of contacts) { %>
         <tr data-recherche="<%= (c.email + ' ' + (c.nom || '')).toLowerCase() %>">
           <td class="fort"><%= c.email %></td>
           <td class="discret"><%= c.nom || '—' %></td>
-          <td>
-            <form method="post" action="/contacts/<%= c.id %>/liste" class="deplacer">
-              <select name="liste" aria-label="Liste de <%= c.email %>" onchange="this.form.submit()">
-                <option value="" <%= !c.liste ? 'selected' : '' %>>— aucune —</option>
-                <% for (const l of listes) { %><option value="<%= l.liste %>" <%= c.liste === l.liste ? 'selected' : '' %>><%= l.liste %></option><% } %>
+          <td class="cellule-listes">
+            <% for (const nomL of c.listes) { %>
+              <form method="post" action="/contacts/<%= c.id %>/listes/retirer" class="puce-liste">
+                <input type="hidden" name="liste" value="<%= nomL %>">
+                <span><%= nomL %></span><button class="lien" title="Retirer de la liste « <%= nomL %> »" aria-label="Retirer <%= c.email %> de la liste <%= nomL %>">×</button>
+              </form>
+            <% } %>
+            <% const autres = listes.filter((l) => !c.listes.includes(l.liste)); if (autres.length) { %>
+            <form method="post" action="/contacts/<%= c.id %>/listes/ajouter" class="deplacer">
+              <select name="liste" aria-label="Ajouter <%= c.email %> à une liste" onchange="if (this.value) this.form.submit()">
+                <option value="">+ liste</option>
+                <% for (const l of autres) { %><option value="<%= l.liste %>"><%= l.liste %></option><% } %>
               </select>
             </form>
+            <% } %>
           </td>
           <td><span class="statut statut-<%= c.statut %>"><%= STATUTS[c.statut] %></span></td>
           <td class="discret"><%= dateFr(c.cree_le) %></td>

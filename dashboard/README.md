@@ -51,12 +51,27 @@ valider ce qu'il reçoit, et le rendu produit le HTML email (tableaux, même
 charte et mêmes précautions Outlook que les maquettes).
 
 Le contenu d'une newsletter libre est
-`{ meta: { objet, preheader }, blocs: [ { id, type, …champs } ] }`.
+`{ meta: { objet, preheader, marque }, blocs: [ { id, type, …champs } ] }`.
 
 À savoir avant d'y toucher :
 
-- **Tout est échappé.** Seules deux marques sont interprétées dans les
-  textes : `**gras**` et `[libellé](https://…)`.
+- **Tout est échappé.** Seules ces marques sont interprétées dans les
+  textes (`formater`) : `**gras**`, `*italique*`, `__souligné__`,
+  `[libellé](https://…)` et les balises `{nom}…{/}` de `STYLES_TEXTE`
+  (couleurs, tailles, polices, imbriquables). La barre au-dessus des zones de
+  texte de l'éditeur pose ces marques autour de la sélection ; l'aperçu montre
+  le résultat. `sansMarques` les retire pour la version texte.
+- **Couleurs et tailles du texte : liste fermée** (`STYLES_TEXTE`), pas de
+  couleur libre : des valeurs hexadécimales sûres dans Gmail et Outlook.
+- **Marques (habillage)** : logo, onglets et pied de page viennent de
+  `src/marques.js` (réglages, clé `marques`, page Réglages → Marques).
+  `meta.marque` choisit la marque ; sans marque, c'est « lift », l'habillage
+  d'origine à l'identique. Tant que la clé `marques` n'a jamais été enregistrée,
+  deux marques sont proposées : « lift » et « foil-in-paris » (infos relevées
+  sur foilinparis.fr le 2026-12-18, logo dans `public/icones/`). Le nom
+  d'expéditeur reste `MAIL_FROM` pour toutes, et un désabonnement vaut pour
+  toutes les marques : envoyer au nom de Foil in Paris demandera un domaine
+  foilinparis.fr vérifié dans Resend.
 - **Pas de `rgba()` dans le HTML des emails.** Outlook l'ignore et le texte
   retombe en noir sur fond noir : utiliser des couleurs hexadécimales opaques.
 - **Pas de WebP ni de SVG** dans les images d'un email : Outlook ne les
@@ -130,7 +145,12 @@ node --no-warnings=ExperimentalWarning -e "import('./src/gabarits.js').then(m =>
 
 ## Listes d'envoi
 
-Un contact appartient à **au plus une liste** (`contacts.liste`, NULL = aucune).
+Un contact peut appartenir à **plusieurs listes** (table `contact_listes`,
+depuis décembre 2026 ; l'ancienne colonne `contacts.liste` n'est plus lue).
+Les listes ont leur propre table (`listes`) : on peut en créer une vide
+(Contacts → Importer / ajouter → « Créer une liste »), ajouter ou retirer un
+contact d'une liste depuis le tableau des contacts, et supprimer une liste
+(les contacts restent).
 Elles servent à découper un envoi en plusieurs paquets : Anna a par exemple
 réparti sa liste Black Friday 2026 en « envoi 1 » (499), « envoi 2 » (500) et
 « envoi 3 » (315), envoyés à trois jours différents.
@@ -138,7 +158,7 @@ réparti sa liste Black Friday 2026 en « envoi 1 » (499), « envoi 2 » (500) 
 Pour ranger des adresses dans une liste : page Contacts → Importer, en
 remplissant « Ranger dans la liste », ou en donnant un CSV avec une colonne
 `liste` (qui prime). **Une adresse déjà connue n'est jamais dupliquée** : elle
-change simplement de liste. Un désabonné reste exclu et n'est rangé nulle part.
+est ajoutée à la liste, sans quitter celles où elle était déjà. Un désabonné reste exclu et n'est rangé nulle part.
 
 Sur la page d'envoi, on choisit le paquet avant d'envoyer ; le compteur de
 destinataires et le garde-fou de confirmation suivent la liste choisie.
