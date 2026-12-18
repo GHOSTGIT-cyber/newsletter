@@ -92,5 +92,5 @@
 </dialog>
 
 <script type="application/json" id="donnees"><%- JSON.stringify({ id: n.id, lectureSeule, blocs: n.contenu.blocs || [], schema }).replace(/</g, '\\u003c') %></script>
-<script src="/static/blocs-editeur.js"></script>
+<script src="/static/blocs-editeur.js?v=<%= VERSION %>"></script>
 <%- include('_pied') %>

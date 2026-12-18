@@ -40,5 +40,5 @@
 
 <iframe id="cadre" src="/newsletters/<%= n.id %>/cadre" title="Aperçu modifiable de la newsletter" data-id="<%= n.id %>" data-lecture-seule="<%= lectureSeule ? '1' : '' %>"></iframe>
 
-<script src="/static/editeur.js"></script>
+<script src="/static/editeur.js?v=<%= VERSION %>"></script>
 <%- include('_pied') %>
